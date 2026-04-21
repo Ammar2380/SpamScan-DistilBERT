@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SpamScan — AI Email Classifier</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg:        #0a0a0f;
+      --surface:   #111118;
+      --border:    #1e1e2e;
+      --accent:    #ff4c4c;
+      --safe:      #00d68f;
+      --muted:     #555570;
+      --text:      #e8e8f0;
+      --text-dim:  #8888a8;
+      --radius:    12px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Syne', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 48px 16px 80px;
+    }
+
+    /* ── Noise texture overlay ── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+      pointer-events: none; z-index: 0;
+    }
+
+    .wrap { position: relative; z-index: 1; width: 100%; max-width: 680px; }
+
+    /* ── Header ── */
+    header { text-align: center; margin-bottom: 52px; }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(255,76,76,.12); border: 1px solid rgba(255,76,76,.3);
+      color: var(--accent); font-family: 'Space Mono', monospace;
+      font-size: 11px; letter-spacing: .12em; text-transform: uppercase;
+      padding: 5px 12px; border-radius: 999px; margin-bottom: 20px;
+    }
+    .badge span { width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+      animation: pulse 1.8s ease-in-out infinite; }
+
+    @keyframes pulse {
+      0%,100% { opacity: 1; transform: scale(1); }
+      50%      { opacity: .4; transform: scale(.7); }
+    }
+
+    h1 {
+      font-size: clamp(2.4rem, 7vw, 4rem);
+      font-weight: 800; letter-spacing: -.03em; line-height: 1.05;
+    }
+    h1 em { font-style: normal; color: var(--accent); }
+
+    .sub {
+      margin-top: 12px; color: var(--text-dim); font-size: .95rem;
+      font-weight: 400; letter-spacing: .01em;
+    }
+
+    /* ── Card ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 32px;
+    }
+
+    label {
+      display: block; font-size: .8rem; font-weight: 700;
+      letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim);
+      margin-bottom: 10px;
+    }
+
+    textarea {
+      width: 100%; min-height: 160px;
+      background: #0d0d14; border: 1px solid var(--border);
+      border-radius: var(--radius); color: var(--text);
+      font-family: 'Space Mono', monospace; font-size: .9rem;
+      line-height: 1.6; padding: 16px; resize: vertical;
+      outline: none; transition: border-color .2s;
+    }
+    textarea:focus { border-color: var(--accent); }
+    textarea::placeholder { color: var(--muted); }
+
+    /* ── Examples ── */
+    .examples {
+      display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px;
+    }
+    .ex-btn {
+      font-family: 'Space Mono', monospace; font-size: .7rem;
+      background: transparent; border: 1px solid var(--border);
+      color: var(--text-dim); padding: 5px 12px; border-radius: 999px;
+      cursor: pointer; transition: all .15s;
+    }
+    .ex-btn:hover { border-color: var(--accent); color: var(--text); }
+
+    /* ── Submit ── */
+    .btn {
+      margin-top: 20px; width: 100%; padding: 16px;
+      background: var(--accent); color: #fff;
+      font-family: 'Syne', sans-serif; font-size: 1rem; font-weight: 700;
+      letter-spacing: .04em; border: none; border-radius: var(--radius);
+      cursor: pointer; transition: opacity .2s, transform .1s;
+      position: relative; overflow: hidden;
+    }
+    .btn:hover   { opacity: .88; }
+    .btn:active  { transform: scale(.98); }
+    .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+    .btn .spinner {
+      display: none; width: 18px; height: 18px;
+      border: 2px solid rgba(255,255,255,.3); border-top-color: #fff;
+      border-radius: 50%; animation: spin .7s linear infinite;
+      position: absolute; right: 20px; top: 50%; margin-top: -9px;
+    }
+    .btn.loading .spinner { display: block; }
+    .btn.loading .btn-text { opacity: .6; }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Result ── */
+    #result {
+      margin-top: 24px; border-radius: var(--radius);
+      overflow: hidden; display: none;
+    }
+    #result.show { display: block; animation: slideUp .3s ease; }
+
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .result-inner {
+      padding: 24px 28px;
+      border: 1px solid var(--border); border-radius: var(--radius);
+    }
+    .result-inner.spam { border-color: rgba(255,76,76,.4); background: rgba(255,76,76,.06); }
+    .result-inner.ham  { border-color: rgba(0,214,143,.4); background: rgba(0,214,143,.06); }
+
+    .verdict-row { display: flex; align-items: center; gap: 14px; }
+
+    .verdict-icon {
+      width: 44px; height: 44px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.3rem; flex-shrink: 0;
+    }
+    .spam .verdict-icon { background: rgba(255,76,76,.2); }
+    .ham  .verdict-icon { background: rgba(0,214,143,.2); }
+
+    .verdict-label {
+      font-size: 1.6rem; font-weight: 800; letter-spacing: -.02em;
+    }
+    .spam .verdict-label { color: var(--accent); }
+    .ham  .verdict-label { color: var(--safe); }
+
+    .verdict-sub { font-size: .82rem; color: var(--text-dim); margin-top: 2px; }
+
+    /* Confidence bar */
+    .conf-row { margin-top: 20px; }
+    .conf-label {
+      display: flex; justify-content: space-between;
+      font-size: .75rem; font-family: 'Space Mono', monospace;
+      color: var(--text-dim); margin-bottom: 7px;
+    }
+    .conf-track {
+      height: 6px; background: var(--border); border-radius: 999px; overflow: hidden;
+    }
+    .conf-fill {
+      height: 100%; border-radius: 999px;
+      transition: width 1s cubic-bezier(.23,1,.32,1);
+    }
+    .spam .conf-fill { background: var(--accent); }
+    .ham  .conf-fill { background: var(--safe); }
+
+    /* ── Error ── */
+    #error {
+      display: none; margin-top: 16px; padding: 14px 18px;
+      background: rgba(255,76,76,.08); border: 1px solid rgba(255,76,76,.3);
+      border-radius: var(--radius); font-size: .88rem; color: #ff8080;
+      font-family: 'Space Mono', monospace;
+    }
+
+    /* ── Footer ── */
+    footer {
+      margin-top: 40px; text-align: center;
+      font-size: .75rem; color: var(--muted);
+      font-family: 'Space Mono', monospace;
+    }
+    footer a { color: var(--text-dim); text-decoration: none; }
+    footer a:hover { color: var(--text); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="badge"><span></span> AI-Powered</div>
+    <h1>Spam<em>Scan</em></h1>
+    <p class="sub">Fine-tuned DistilBERT · Trained on SMS Spam Collection</p>
+  </header>
+
+  <div class="card">
+    <label for="emailText">Email or message text</label>
+    <textarea id="emailText"
+      placeholder="Paste your email content here…&#10;e.g. 'Congratulations! You've been selected for a free prize...'"></textarea>
+
+    <div class="examples">
+      <span style="font-size:.75rem;color:var(--muted);align-self:center;font-family:'Space Mono',monospace;">Try:</span>
+      <button class="ex-btn" onclick="loadExample('spam1')">Prize winner 🎁</button>
+      <button class="ex-btn" onclick="loadExample('spam2')">Urgent offer 🚨</button>
+      <button class="ex-btn" onclick="loadExample('ham1')">Meeting invite 📅</button>
+      <button class="ex-btn" onclick="loadExample('ham2')">Friend text 👋</button>
+    </div>
+
+    <button class="btn" id="analyzeBtn" onclick="analyze()">
+      <span class="btn-text">Analyze Message</span>
+      <span class="spinner"></span>
+    </button>
+
+    <div id="error"></div>
+
+    <div id="result">
+      <div class="result-inner" id="resultInner">
+        <div class="verdict-row">
+          <div class="verdict-icon" id="verdictIcon"></div>
+          <div>
+            <div class="verdict-label" id="verdictLabel"></div>
+            <div class="verdict-sub"  id="verdictSub"></div>
+          </div>
+        </div>
+        <div class="conf-row">
+          <div class="conf-label">
+            <span>Confidence</span>
+            <span id="confPct"></span>
+          </div>
+          <div class="conf-track"><div class="conf-fill" id="confFill" style="width:0%"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    Built with 🤖 DistilBERT + Flask ·
+    <a href="https://huggingface.co/datasets/ucirvine/sms_spam" target="_blank">Dataset</a> ·
+    <a href="https://huggingface.co" target="_blank">Hosted on HF Spaces</a>
+  </footer>
+
+</div>
+
+<script>
+  const EXAMPLES = {
+    spam1: "Congratulations! You have been selected as the winner of our $1,000,000 lottery! Click here to claim your prize immediately. Limited time offer!",
+    spam2: "URGENT: Your account will be suspended. Verify your details NOW at http://secure-login-verify.com to avoid losing access.",
+    ham1:  "Hi Sarah, just a reminder that we have the quarterly review meeting tomorrow at 2pm in Conference Room B. Please bring the Q3 reports.",
+    ham2:  "Hey! Are you free this weekend? Thinking of trying that new ramen place downtown. Let me know 😊"
+  };
+
+  function loadExample(key) {
+    document.getElementById('emailText').value = EXAMPLES[key];
+    document.getElementById('result').classList.remove('show');
+    document.getElementById('error').style.display = 'none';
+  }
+
+  async function analyze() {
+    const text = document.getElementById('emailText').value.trim();
+    if (!text) return;
+
+    const btn = document.getElementById('analyzeBtn');
+    const errBox = document.getElementById('error');
+    errBox.style.display = 'none';
+    btn.disabled = true;
+    btn.classList.add('loading');
+    btn.querySelector('.btn-text').textContent = 'Analyzing…';
+
+    try {
+      const res = await fetch('/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text })
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || 'Server error');
+      }
+
+      const data = await res.json();
+      showResult(data);
+
+    } catch (err) {
+      errBox.textContent = '⚠ ' + err.message;
+      errBox.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove('loading');
+      btn.querySelector('.btn-text').textContent = 'Analyze Message';
+    }
+  }
+
+  function showResult({ label, confidence, is_spam }) {
+    const inner  = document.getElementById('resultInner');
+    const icon   = document.getElementById('verdictIcon');
+    const lbl    = document.getElementById('verdictLabel');
+    const sub    = document.getElementById('verdictSub');
+    const pct    = document.getElementById('confPct');
+    const fill   = document.getElementById('confFill');
+    const result = document.getElementById('result');
+
+    inner.className = 'result-inner ' + label;
+    icon.textContent = is_spam ? '🚫' : '✅';
+    lbl.textContent  = is_spam ? 'SPAM' : 'NOT SPAM';
+    sub.textContent  = is_spam
+      ? 'This message shows strong spam indicators.'
+      : 'This message appears to be legitimate.';
+
+    const pctVal = Math.round(confidence * 100);
+    pct.textContent  = pctVal + '%';
+
+    // Animate bar
+    fill.style.width = '0%';
+    result.classList.remove('show');
+    result.classList.add('show');
+    requestAnimationFrame(() => {
+      setTimeout(() => { fill.style.width = pctVal + '%'; }, 50);
+    });
+  }
+
+  // Allow Ctrl+Enter to submit
+  document.getElementById('emailText').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) analyze();
+  });
+</script>
+</body>
+</html>

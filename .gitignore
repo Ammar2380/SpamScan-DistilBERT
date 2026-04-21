@@ -1,0 +1,9 @@
+tf-env/
+.venv/
+venv/
+spam-classifier/
+__pycache__/
+*.safetensors
+*.pt
+*.pth
+*.bin
